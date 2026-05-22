@@ -1,0 +1,43 @@
+version: '3.8'
+
+services:
+
+  db:
+    image: mysql:8.0
+    container_name: parking_db
+    restart: always
+    environment:
+      MYSQL_ROOT_PASSWORD: root1234
+      MYSQL_DATABASE: parking
+      MYSQL_USER: parkuser
+      MYSQL_PASSWORD: park1234
+    ports:
+      - "3306:3306"
+    volumes:
+      - db_data:/var/lib/mysql
+      - ./sql/init.sql:/docker-entrypoint-initdb.d/init.sql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  web:
+    build: .
+    container_name: parking_web
+    restart: always
+    ports:
+      - "5000:5000"
+    volumes:
+      - .:/app
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DB_HOST: db
+      DB_USER: parkuser
+      DB_PASSWORD: park1234
+      DB_NAME: parking
+
+volumes:
+  db_data:

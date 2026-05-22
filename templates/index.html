@@ -1,0 +1,356 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>스마트 주차장 관리 시스템</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: 'Segoe UI', sans-serif;
+      background: #1a1a2e;
+      color: #eee;
+      padding: 20px;
+    }
+    h1 {
+      text-align: center;
+      margin-bottom: 30px;
+      font-size: 1.8rem;
+      color: #00d4ff;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 20px;
+      max-width: 1000px;
+      margin: 0 auto;
+    }
+    .card {
+      background: #16213e;
+      border-radius: 12px;
+      padding: 20px;
+      border: 1px solid #0f3460;
+    }
+    .card h2 {
+      font-size: 1rem;
+      color: #00d4ff;
+      margin-bottom: 16px;
+      border-bottom: 1px solid #0f3460;
+      padding-bottom: 8px;
+    }
+
+    /* 주차칸 상태 */
+    .slots {
+      display: flex;
+      gap: 16px;
+      justify-content: center;
+    }
+    .slot {
+      width: 120px;
+      height: 120px;
+      border-radius: 12px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      font-size: 1.2rem;
+      font-weight: bold;
+      transition: all 0.3s;
+    }
+    .slot.empty {
+      background: #1b4332;
+      border: 2px solid #2d6a4f;
+      color: #52b788;
+    }
+    .slot.occupied {
+      background: #4a1942;
+      border: 2px solid #9b2226;
+      color: #ff6b6b;
+    }
+    .slot span { font-size: 2rem; margin-bottom: 6px; }
+
+    /* 차단기 제어 버튼 */
+    .btn-group {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    button {
+      padding: 10px 20px;
+      border: none;
+      border-radius: 8px;
+      font-size: 0.9rem;
+      font-weight: bold;
+      cursor: pointer;
+      transition: opacity 0.2s;
+    }
+    button:hover { opacity: 0.85; }
+    .btn-open    { background: #2d6a4f; color: #fff; }
+    .btn-close   { background: #9b2226; color: #fff; }
+    .btn-inspect { background: #e76f51; color: #fff; }
+    #gate-result {
+      margin-top: 12px;
+      font-size: 0.85rem;
+      color: #aaa;
+    }
+
+    /* 로그 테이블 */
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.85rem;
+    }
+    th {
+      background: #0f3460;
+      padding: 8px;
+      text-align: left;
+      color: #00d4ff;
+    }
+    td { padding: 7px 8px; border-bottom: 1px solid #0f3460; }
+    tr:hover td { background: #1a2a4a; }
+    .badge-in  { color: #52b788; font-weight: bold; }
+    .badge-out { color: #ff6b6b; font-weight: bold; }
+
+    /* 차트 전체 너비 */
+    .full { grid-column: 1 / -1; }
+	
+	/* 차단기 로그 리스트 */
+    .gate-log-item {
+      font-size: 0.82rem;
+      padding: 5px 8px;
+      border-bottom: 1px solid #0f3460;
+      display: flex;
+      justify-content: space-between;
+      color: #ccc;
+    }
+    .gate-log-item .action-open    { color: #52b788; font-weight: bold; }
+    .gate-log-item .action-close   { color: #ff6b6b; font-weight: bold; }
+    .gate-log-item .action-inspect { color: #e76f51; font-weight: bold; }
+
+    /* 점검 모드 토글 */
+    .btn-inspect         { background: #555; color: #fff; }
+    .btn-inspect.active  { background: #e76f51; color: #fff; }
+  </style>
+</head>
+<body>
+
+<h1>🅿 스마트 주차장 관리 시스템</h1>
+
+<div class="grid">
+
+  <!-- 주차칸 현황 -->
+  <div class="card">
+    <h2>📍 주차칸 현황</h2>
+    <div class="slots">
+      <div class="slot empty" id="slot-A">
+        <span>🟢</span> A칸<br>
+        <small>공석</small>
+      </div>
+      <div class="slot empty" id="slot-B">
+        <span>🟢</span> B칸<br>
+        <small>공석</small>
+      </div>
+    </div>
+  </div>
+
+<!-- 차단기 제어 -->
+  <div class="card">
+    <h2>🚧 차단기 제어</h2>
+    <div class="btn-group">
+      <button class="btn-open"    onclick="controlGate('OPEN')">🔓 강제 개방</button>
+      <button class="btn-close"   onclick="controlGate('CLOSE')">🔒 강제 닫기</button>
+      <button class="btn-inspect" id="btn-inspect" onclick="toggleInspect()">🔧 점검 모드</button>
+    </div>
+    <div id="gate-log-list" style="margin-top:14px; max-height:160px; overflow-y:auto;"></div>
+  </div>
+
+  <!-- 입출차 로그 -->
+  <div class="card">
+    <h2>📋 최근 입출차 기록</h2>
+    <table>
+      <thead>
+        <tr>
+          <th>칸</th>
+          <th>구분</th>
+          <th>시간</th>
+          <th>요금</th>
+        </tr>
+      </thead>
+      <tbody id="log-body">
+        <tr><td colspan="4" style="color:#aaa">불러오는 중...</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <!-- 오늘 요약 -->
+  <div class="card">
+    <h2>📊 오늘 요약</h2>
+    <div id="summary" style="line-height:2; font-size:0.95rem;">
+      <div>총 입차 횟수: <strong id="total-in">-</strong></div>
+      <div>총 매출: <strong id="total-revenue">-</strong></div>
+    </div>
+  </div>
+
+  <!-- 시간대별 통계 차트 -->
+  <div class="card full">
+    <h2>📈 시간대별 입차 현황 (오늘)</h2>
+    <canvas id="statsChart" height="80"></canvas>
+  </div>
+
+</div>
+
+<script>
+  let statsChart = null;
+
+  // ─────────────────────────────
+  // 주차 상태 업데이트
+  // ─────────────────────────────
+  async function fetchStatus() {
+    const res  = await fetch('/api/status');
+    const data = await res.json();
+    data.slots.forEach(slot => {
+      const el = document.getElementById(`slot-${slot.slot_id}`);
+      if (!el) return;
+      if (slot.is_occupied) {
+        el.className = 'slot occupied';
+        el.innerHTML = '<span>🔴</span>' + slot.slot_id + '칸<br><small>점유</small>';
+      } else {
+        el.className = 'slot empty';
+        el.innerHTML = '<span>🟢</span>' + slot.slot_id + '칸<br><small>공석</small>';
+      }
+    });
+  }
+
+  // ─────────────────────────────
+  // 입출차 로그 업데이트
+  // ─────────────────────────────
+  async function fetchLogs() {
+    const res  = await fetch('/api/logs');
+    const data = await res.json();
+    const tbody = document.getElementById('log-body');
+    if (!data.logs.length) {
+      tbody.innerHTML = '<tr><td colspan="4" style="color:#aaa">기록 없음</td></tr>';
+      return;
+    }
+    tbody.innerHTML = data.logs.map(log => `
+      <tr>
+        <td>${log.slot_id}칸</td>
+        <td class="badge-${log.event_type.toLowerCase()}">${log.event_type}</td>
+        <td>${log.event_time}</td>
+        <td>${log.fee ? log.fee.toLocaleString() + '원' : '-'}</td>
+      </tr>
+    `).join('');
+  }
+
+  // ─────────────────────────────
+  // 통계 차트 업데이트
+  // ─────────────────────────────
+  async function fetchStats() {
+    const res  = await fetch('/api/stats');
+    const data = await res.json();
+
+    const labels   = data.stats.map(s => s.hour + '시');
+    const counts   = data.stats.map(s => s.count);
+    const revenues = data.stats.map(s => s.revenue || 0);
+
+    const totalIn      = counts.reduce((a, b) => a + b, 0);
+    const totalRevenue = revenues.reduce((a, b) => a + b, 0);
+    document.getElementById('total-in').textContent      = totalIn + '회';
+    document.getElementById('total-revenue').textContent = totalRevenue.toLocaleString() + '원';
+
+    if (statsChart) statsChart.destroy();
+    const ctx = document.getElementById('statsChart').getContext('2d');
+    statsChart = new Chart(ctx, {
+      type: 'bar',
+      data: {
+        labels,
+        datasets: [{
+          label: '입차 횟수',
+          data: counts,
+          backgroundColor: 'rgba(0, 212, 255, 0.6)',
+          borderColor: '#00d4ff',
+          borderWidth: 1
+        }]
+      },
+      options: {
+        plugins: { legend: { labels: { color: '#eee' } } },
+        scales: {
+          x: { ticks: { color: '#aaa' }, grid: { color: '#0f3460' } },
+          y: { ticks: { color: '#aaa' }, grid: { color: '#0f3460' }, beginAtZero: true }
+        }
+      }
+    });
+  }
+
+  // ─────────────────────────────
+  // 차단기 제어
+  // ─────────────────────────────
+// 점검 모드 상태
+  let inspectOn = false;
+
+  // 점검 모드 토글
+  function toggleInspect() {
+    inspectOn = !inspectOn;
+    const btn = document.getElementById('btn-inspect');
+    if (inspectOn) {
+      btn.classList.add('active');
+      controlGate('INSPECT');
+    } else {
+      btn.classList.remove('active');
+      addGateLog('INSPECT_OFF', 'WEB');
+    }
+  }
+
+  // 차단기 제어 + 로그 추가
+  async function controlGate(action) {
+    const res  = await fetch('/api/gate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action })
+    });
+    const data = await res.json();
+    if (data.status === 'ok') {
+      addGateLog(action, 'WEB');
+    }
+  }
+
+  // 로그 항목 추가 함수
+  function addGateLog(action, by) {
+    const label = {
+      OPEN:        '🔓 강제 개방',
+      CLOSE:       '🔒 강제 닫기',
+      INSPECT:     '🔧 점검 모드 ON',
+      INSPECT_OFF: '🔧 점검 모드 OFF'
+    };
+    const cls = {
+      OPEN:        'action-open',
+      CLOSE:       'action-close',
+      INSPECT:     'action-inspect',
+      INSPECT_OFF: 'action-inspect'
+    };
+    const time = new Date().toLocaleTimeString();
+    const item = document.createElement('div');
+    item.className = 'gate-log-item';
+    item.innerHTML = `
+      <span class="${cls[action]}">${label[action]}</span>
+      <span>${by} · ${time}</span>
+    `;
+    const list = document.getElementById('gate-log-list');
+    list.prepend(item);  // 최신 로그가 위로
+  }
+  // ─────────────────────────────
+  // 3초마다 자동 갱신
+  // ─────────────────────────────
+  function refresh() {
+    fetchStatus();
+    fetchLogs();
+    fetchStats();
+  }
+
+  refresh();
+  setInterval(refresh, 3000);
+</script>
+
+</body>
+</html>
